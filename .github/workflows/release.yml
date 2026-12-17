@@ -1,11 +1,12 @@
-# Builds the Windows installer and attaches it to a draft GitHub Release.
+# Builds the Windows installer and publishes it as a GitHub Release.
+# Every release also gets the installer as NBox-Setup.exe, so this link always downloads the newest one:
+#   https://github.com/SB-025/NBox/releases/latest/download/NBox-Setup.exe
 # Trigger: push a tag like v0.1.0  (git tag v0.1.0 && git push origin v0.1.0)
 name: Release
 
 on:
   push:
     tags: ["v*"]
-  workflow_dispatch:
 
 permissions:
   contents: write
@@ -36,8 +37,22 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: NBox ${{ github.ref_name }}
           releaseBody: |
-            Download **NBox_*_x64-setup.exe** below and run it.
-            The installer offers to install VB-Audio Virtual Cable (downloaded from vb-audio.com).
-            Windows SmartScreen may warn because the app isn't code-signed: click *More info* → *Run anyway*.
-          releaseDraft: true
+            ## Install
+            Download **NBox-Setup.exe** below and run it.
+
+            - The installer offers to install VB-Audio Virtual Cable (downloaded from vb-audio.com).
+            - Windows SmartScreen may warn because the app isn't code-signed: click **More info → Run anyway**.
+
+            Setup guide: https://github.com/SB-025/NBox#-installation
+          releaseDraft: false
           prerelease: false
+
+      - name: Attach installer with a fixed name (NBox-Setup.exe)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $exe = Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          if (-not $exe) { throw "installer not found" }
+          Copy-Item $exe.FullName NBox-Setup.exe
+          gh release upload "${{ github.ref_name }}" NBox-Setup.exe --clobber --repo "${{ github.repository }}"

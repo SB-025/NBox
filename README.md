@@ -11,7 +11,9 @@
 ![Rust](https://img.shields.io/badge/audio-Rust-ff7a00?style=flat-square)
 ![License: MIT](https://img.shields.io/badge/license-MIT-ff7a00?style=flat-square)
 
-[Download](#-installation) · [How it works](#%EF%B8%8F-how-it-works) · [Usage](#-using-nbox) · [Troubleshooting](#-troubleshooting) · [Build from source](#%EF%B8%8F-building-from-source)
+<a href="https://github.com/SB-025/NBox/releases/latest/download/NBox-Setup.exe"><img src="https://img.shields.io/badge/%E2%AC%87%20Download%20for%20Windows-NBox--Setup.exe-ff7a00?style=for-the-badge" alt="Download NBox for Windows" /></a>
+
+[Install guide](#-installation) · [How it works](#%EF%B8%8F-how-it-works) · [Usage](#-using-nbox) · [Troubleshooting](#-troubleshooting) · [Build from source](#%EF%B8%8F-building-from-source)
 
 ![NBox screenshot](docs/screenshot.png)
 
@@ -42,7 +44,8 @@
 - An internet connection during install (to download VB-Audio Virtual Cable)
 
 ### Steps
-1. Go to the [**Releases**](../../releases/latest) page and download **`NBox_x.y.z_x64-setup.exe`**.
+1. **[Download NBox-Setup.exe](https://github.com/SB-025/NBox/releases/latest/download/NBox-Setup.exe)**. It always downloads the latest version.
+   *(Older versions are on the [Releases](https://github.com/SB-025/NBox/releases) page.)*
 2. Run it. If Windows SmartScreen says *"Windows protected your PC"*, click **More info → Run anyway**.
    *(This appears because NBox isn't code-signed yet. It's normal for new open-source apps.)*
 3. Click **Yes** on the admin prompt. Admin rights are needed to install the audio driver.
@@ -213,8 +216,9 @@ the same thing the installer does.
    git tag v0.2.0
    git push origin v0.2.0
    ```
-3. GitHub Actions (`.github/workflows/release.yml`) builds the installer and creates a **draft release**
-   with it attached. Review it and click **Publish**.
+3. GitHub Actions (`.github/workflows/release.yml`) builds the installer and publishes the release
+   (about 10 minutes). The README's download button points to `releases/latest/download/NBox-Setup.exe`,
+   so it serves the new version automatically.
 
 ---
 
