@@ -2,6 +2,8 @@
 name = "nbox"
 version = "0.1.0"
 description = "Soundboard that plays sounds through your mic"
+license = "MIT"
+repository = "https://github.com/SB-025/NBox"
 edition = "2021"
 
 [build-dependencies]

@@ -29,7 +29,9 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
-    "publisher": "NBox",
+    "publisher": "SB-025",
+    "copyright": "Copyright (c) 2026 Shourya Bhansari. MIT License.",
+    "homepage": "https://github.com/SB-025/NBox",
     "shortDescription": "Soundboard that plays sounds through your game mic",
     "resources": {
       "scripts/install-vbcable.ps1": "scripts/install-vbcable.ps1",
