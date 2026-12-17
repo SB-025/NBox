@@ -1,0 +1,108 @@
+@import "tailwindcss";
+
+/* NBox theme: black + orange, pixel fonts, square corners, hard 8-bit shadows. */
+@theme {
+  --font-sans: "Pixelify Sans", ui-monospace, monospace;
+  --font-pixel: "Press Start 2P", "Pixelify Sans", monospace;
+
+  --color-ink: #000000; /* app background */
+  --color-panel: #0e0e0e; /* cards, panels */
+  --color-raised: #181818; /* inputs, hovered cards */
+  --color-line: #2c2c2c; /* borders */
+  --color-dim: #8a8a8a; /* secondary text */
+  --color-text: #f4f4f4; /* primary text */
+
+  --color-orange: #ff7a00;
+  --color-orange-hot: #ff9933;
+  --color-orange-deep: #8a3a00; /* shadows */
+}
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background: var(--color-ink);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: 15px;
+}
+
+::selection {
+  background: var(--color-orange);
+  color: #000;
+}
+
+/* Hard pixel shadows */
+.px-shadow {
+  box-shadow: 3px 3px 0 0 var(--color-orange-deep);
+}
+.px-shadow:active {
+  box-shadow: 1px 1px 0 0 var(--color-orange-deep);
+  transform: translate(2px, 2px);
+}
+.px-shadow-dark {
+  box-shadow: 3px 3px 0 0 #000;
+}
+
+/* Pixel range slider */
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 18px;
+  background: transparent;
+  cursor: pointer;
+}
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 6px;
+  background: linear-gradient(
+    to right,
+    var(--color-orange) 0 var(--fill, 0%),
+    var(--color-raised) var(--fill, 0%) 100%
+  );
+  border: 2px solid var(--color-line);
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 12px;
+  height: 18px;
+  margin-top: -8px;
+  background: var(--color-orange);
+  border: 2px solid #000;
+  box-shadow: 2px 2px 0 0 var(--color-orange-deep);
+}
+input[type="range"]:hover::-webkit-slider-thumb {
+  background: var(--color-orange-hot);
+}
+
+select option {
+  background: var(--color-raised);
+  color: var(--color-text);
+}
+
+/* Pixel scrollbar */
+::-webkit-scrollbar {
+  width: 12px;
+  background: var(--color-ink);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--color-line);
+  border: 3px solid var(--color-ink);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-orange);
+}
+
+/* Blinking cursor for "recording" states */
+@keyframes px-blink {
+  50% {
+    opacity: 0;
+  }
+}
+.px-blink {
+  animation: px-blink 1s steps(1) infinite;
+}
