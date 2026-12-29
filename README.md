@@ -24,6 +24,7 @@
 ## ✨ Features
 
 - **Sounds go straight into your game mic.** Teammates hear your sounds *and* your voice at the same time.
+- **Share your music.** Send Spotify, YT Music or any other app's sound to your team, with its own volume.
 - **Global hotkeys.** Give every sound its own key. Hotkeys work while the game is focused, no alt-tabbing.
 - **Stop-all hotkey.** Kill every playing sound instantly (default `Ctrl + Alt + Backspace`).
 - **Drag & drop.** Drop `mp3`, `wav`, `ogg`, `flac` or `m4a` files onto the window to add them.
@@ -110,6 +111,18 @@ Tips:
 | **Stop-all hotkey** | Global key to stop every sound. |
 | **Devices** | Pick your microphone, the virtual cable and your headphones. *Auto* works for most setups. |
 
+### Sharing music (Spotify, YT Music, ...)
+1. Start playing music in Spotify, or YT Music in a browser.
+2. In the **Music** bar below your sounds, click the app's logo and turn on **Send to game**.
+3. Set **Music volume** so your team can still hear you.
+
+- Only the app you pick is sent. You keep hearing it normally; no login or Premium is needed.
+- With a browser, **everything it plays is sent**, not just one tab. Use a separate browser for music.
+- Muting the app itself, or turning it down, also changes what your team hears.
+- Sending is always off when NBox starts.
+- Playing music to other people may be against your music service's terms, and players can report you for it.
+- Needs Windows 11, or Windows 10 version 2004 or newer.
+
 Each sound also has its own **volume** (0–200%) in its **EDIT** dialog, handy for loud or quiet clips.
 
 ---
@@ -119,6 +132,7 @@ Each sound also has its own **volume** (0–200%) in its **EDIT** dialog, handy 
 ```
  Your microphone ─► noise gate ─┐
                                 ├─► mixer ─► VB-Audio Virtual Cable ─► "CABLE Output" ─► Valorant / Discord
+ Music app (Spotify, ...) ──────┤
  Sound files (in RAM) ──────────┤                                                        (your team hears it)
                                 └─► mixer ─► your headphones
                                              (you hear it)
@@ -132,8 +146,8 @@ Each sound also has its own **volume** (0–200%) in its **EDIT** dialog, handy 
 
 ### The on/off virtual cable
 Turning a device on/off normally needs admin rights. During install, NBox registers two small
-Windows scheduled tasks, `\NBox\CableOn` and `\NBox\CableOff`, that run Windows' own `pnputil`
-tool. NBox runs them on open/close, so **no admin prompt is needed after install**.
+Windows scheduled tasks, `\NBox\CableOn` and `\NBox\CableOff`, that use Windows' own
+device tools (`Enable-PnpDevice` and `pnputil`). NBox runs them on open/close, so **no admin prompt is needed after install**.
 `CableOff` also runs at boot, in case NBox was ever force-closed with the cable on.
 
 ---
@@ -156,7 +170,7 @@ tool. NBox runs them on open/close, so **no admin prompt is needed after install
 
 | Problem | Fix |
 |---|---|
-| Status says **OFFLINE** | VB-Cable isn't installed or was turned off. Click **Get VB-Cable** in the banner, or **Retry**. Reinstalling NBox also fixes it. |
+| Status says **OFFLINE** | VB-Cable isn't installed or was turned off. Click **Get VB-Cable**, **Retry** or **Repair** in the banner. Reinstalling NBox also fixes it. |
 | Teammates don't hear anything | In the game, set the input device to **CABLE Output**. Make sure voice chat is on and in open-mic mode (or hold push-to-talk). |
 | Teammates hear sounds but not my voice | **Send my voice** must be on, and the **Microphone** in *Devices* must be your real mic. Lower the **Noise gate**. |
 | My PC has no sound after installing | Windows may have made VB-Cable the default speaker. Click the taskbar speaker icon and pick your real speakers/headphones. |
@@ -230,6 +244,7 @@ NBox/
 │  ├─ App.tsx                    Main screen: sound grid, top bar, notices
 │  ├─ components/
 │  │  ├─ MixerPanel.tsx          Right panel: mic, sounds, devices, setup help
+│  │  ├─ MusicPanel.tsx          Music bar: pick an app by logo, share its sound
 │  │  ├─ EditDialog.tsx          Edit a sound: name, volume, hotkey, delete
 │  │  ├─ HotkeyInput.tsx         Press-a-key hotkey recorder
 │  │  ├─ Controls.tsx            Pixel slider, toggle, segmented level meter
@@ -241,8 +256,10 @@ NBox/
 │  ├─ src/
 │  │  ├─ main.rs                 App setup, commands, global hotkeys, cable on/off lifecycle
 │  │  ├─ audio/engine.rs         Real-time engine: mic → gate → mixer → cable + headphone monitor
+│  │  ├─ audio/music.rs          Captures one app's sound (Spotify, browser, ...)
 │  │  ├─ audio/decoder.rs        Audio file decoding (symphonia)
 │  │  ├─ audio/dsp.rs            Noise gate, resampler, soft clipper, atomics
+│  │  ├─ icons.rs                App logos for the music bar
 │  │  ├─ cable.rs                VB-Cable detection and on/off via scheduled tasks
 │  │  ├─ library.rs              Sound library + settings (JSON in %APPDATA%)
 │  │  └─ state.rs                Shared app state
@@ -277,7 +294,7 @@ Issues and pull requests are welcome!
 3. Open a pull request describing what you changed and why.
 
 Ideas: tray icon mode, per-sound cooldowns, sound folders/categories, importing audio from a URL,
-capturing another app's audio (e.g. a music player).
+song controls and hotkeys for shared music.
 
 ---
 

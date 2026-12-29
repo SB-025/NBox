@@ -3,6 +3,7 @@
 //! ```text
 //!  Mic ──(gate, resample)──ring──┐
 //!                                ├─► mixer ─► virtual cable ("CABLE Input")  → teammates
+//!  Music app (music.rs) ───ring──┤
 //!  Sounds (in RAM) ──────────────┤
 //!                                └─► mixer ─► headphones (monitor)           → you
 //! ```
@@ -24,6 +25,7 @@ use rtrb::{Consumer, Producer, RingBuffer};
 use serde::Serialize;
 
 use super::decoder::Sound;
+use super::music::{self, MusicTap};
 use super::dsp::{db_to_lin, soft_clip, AtomicF32, Gate, LinResampler};
 
 /// Values the UI changes and the audio callbacks read.
@@ -36,6 +38,11 @@ pub struct Shared {
     pub monitor_enabled: AtomicBool,
     pub mic_level: AtomicF32,
     pub out_level: AtomicF32,
+    /// A running stream died (device unplugged, disabled, format changed).
+    pub stream_lost: AtomicBool,
+    pub music_gain: AtomicF32,
+    pub music_level: AtomicF32,
+    pub music: MusicTap,
 }
 
 impl Shared {
@@ -49,6 +56,10 @@ impl Shared {
             monitor_enabled: AtomicBool::new(true),
             mic_level: AtomicF32::new(0.0),
             out_level: AtomicF32::new(0.0),
+            stream_lost: AtomicBool::new(false),
+            music_gain: AtomicF32::new(0.5),
+            music_level: AtomicF32::new(0.0),
+            music: MusicTap::default(),
         }
     }
 }
@@ -70,7 +81,7 @@ pub struct EngineStatus {
     pub errors: Vec<String>,
 }
 
-#[derive(Clone, Default, Serialize)]
+#[derive(Clone, Default, PartialEq, Serialize)]
 pub struct DeviceList {
     pub inputs: Vec<String>,
     pub outputs: Vec<String>,
@@ -105,6 +116,7 @@ impl Engine {
             .name("nbox-audio".into())
             .spawn(move || engine_thread(rx, p, s))
             .expect("failed to start audio thread");
+        music::start(shared.clone());
         Self { ctl: Mutex::new(tx), producers, shared }
     }
 
@@ -152,6 +164,8 @@ fn engine_thread(rx: mpsc::Receiver<Ctl>, producers: Arc<Mutex<Vec<Producer<Cmd>
             Ctl::Configure(choice, reply) => {
                 streams.clear(); // dropping a cpal::Stream stops it
                 producers.lock().unwrap().clear();
+                shared.music.disconnect();
+                shared.stream_lost.store(false, Relaxed); // the old streams are gone
                 let mut status = EngineStatus::default();
                 build_graph(&host, &choice, &shared, &producers, &mut streams, &mut status);
                 let _ = reply.send(status);
@@ -159,6 +173,7 @@ fn engine_thread(rx: mpsc::Receiver<Ctl>, producers: Arc<Mutex<Vec<Producer<Cmd>
             Ctl::Shutdown(reply) => {
                 streams.clear();
                 producers.lock().unwrap().clear();
+                shared.music.disconnect();
                 let _ = reply.send(());
             }
         }
@@ -312,6 +327,7 @@ fn build_cable_and_mic(
     let (mic_tx, mut mic_rx) = RingBuffer::<f32>::new(rate as usize);
     let (cmd_tx, cmd_rx) = RingBuffer::<Cmd>::new(256);
     let mut mixer = Mixer::new(cmd_rx, rate);
+    let mut music = shared.music.connect(rate);
 
     // Keep mic latency between ~20 and ~80 ms; drop the excess if clocks drift apart.
     let target = (rate as f64 * 0.02) as usize;
@@ -326,14 +342,17 @@ fn build_cable_and_mic(
                 chunk.commit_all();
             }
         }
+        music.prepare();
+        let music_gain = sh.music_gain.get();
         let sound_gain = sh.sound_gain.get();
         let mic_gain = if sh.mic_enabled.load(Relaxed) { sh.mic_gain.get() } else { 0.0 };
         let mut peak = 0f32;
         for frame in buf.chunks_mut(ch) {
             let (l, r) = mixer.next();
             let m = mic_rx.pop().unwrap_or(0.0) * mic_gain;
-            let l = soft_clip(l * sound_gain + m);
-            let r = soft_clip(r * sound_gain + m);
+            let (ml, mr) = music.next();
+            let l = soft_clip(l * sound_gain + ml * music_gain + m);
+            let r = soft_clip(r * sound_gain + mr * music_gain + m);
             peak = peak.max(l.abs()).max(r.abs());
             write_frame(frame, l, r);
         }
@@ -341,7 +360,7 @@ fn build_cable_and_mic(
         sh.out_level.raise(peak);
     };
 
-    let stream = build_output(cable, &cfg, fmt, render)?;
+    let stream = build_output(cable, &cfg, fmt, shared, render).inspect_err(|_| shared.music.disconnect())?;
     producers.lock().unwrap().push(cmd_tx);
     streams.push(stream);
     status.cable = Some(dev_name(cable));
@@ -383,7 +402,7 @@ fn build_mic(dev: &cpal::Device, out_rate: u32, mut tx: Producer<f32>, shared: &
         }
         sh.mic_level.raise(peak);
     };
-    build_input(dev, &cfg, fmt, render)
+    build_input(dev, &cfg, fmt, shared, render)
 }
 
 fn build_monitor(
@@ -406,7 +425,7 @@ fn build_monitor(
         }
         mixer.gc();
     };
-    let stream = build_output(dev, &cfg, fmt, render)?;
+    let stream = build_output(dev, &cfg, fmt, shared, render)?;
     producers.lock().unwrap().push(cmd_tx);
     Ok(stream)
 }
@@ -496,27 +515,36 @@ impl Mixer {
 // cpal stream builders (convert any device sample format <-> f32)
 // ---------------------------------------------------------------------------
 
+/// cpal stops a stream after an error; the flag makes NBox rebuild the streams.
+fn on_stream_error(shared: &Arc<Shared>, kind: &'static str) -> impl FnMut(cpal::StreamError) + Send + 'static {
+    let sh = shared.clone();
+    move |e| {
+        eprintln!("[nbox] {kind} stream error: {e}");
+        sh.stream_lost.store(true, Relaxed);
+    }
+}
+
 fn output_config(dev: &cpal::Device) -> Result<(StreamConfig, SampleFormat)> {
     let c = dev.default_output_config()?;
     Ok((c.config(), c.sample_format()))
 }
 
-fn build_output<F>(dev: &cpal::Device, cfg: &StreamConfig, fmt: SampleFormat, render: F) -> Result<cpal::Stream>
+fn build_output<F>(dev: &cpal::Device, cfg: &StreamConfig, fmt: SampleFormat, shared: &Arc<Shared>, render: F) -> Result<cpal::Stream>
 where
     F: FnMut(&mut [f32]) + Send + 'static,
 {
     let stream = match fmt {
-        SampleFormat::F32 => output_typed::<f32, F>(dev, cfg, render)?,
-        SampleFormat::I16 => output_typed::<i16, F>(dev, cfg, render)?,
-        SampleFormat::U16 => output_typed::<u16, F>(dev, cfg, render)?,
-        SampleFormat::I32 => output_typed::<i32, F>(dev, cfg, render)?,
+        SampleFormat::F32 => output_typed::<f32, F>(dev, cfg, shared, render)?,
+        SampleFormat::I16 => output_typed::<i16, F>(dev, cfg, shared, render)?,
+        SampleFormat::U16 => output_typed::<u16, F>(dev, cfg, shared, render)?,
+        SampleFormat::I32 => output_typed::<i32, F>(dev, cfg, shared, render)?,
         f => bail!("unsupported output sample format {f:?}"),
     };
     stream.play()?;
     Ok(stream)
 }
 
-fn output_typed<T, F>(dev: &cpal::Device, cfg: &StreamConfig, mut render: F) -> Result<cpal::Stream>
+fn output_typed<T, F>(dev: &cpal::Device, cfg: &StreamConfig, shared: &Arc<Shared>, mut render: F) -> Result<cpal::Stream>
 where
     T: SizedSample + FromSample<f32>,
     F: FnMut(&mut [f32]) + Send + 'static,
@@ -534,28 +562,28 @@ where
                 *o = T::from_sample(*s);
             }
         },
-        |e| eprintln!("[nbox] output stream error: {e}"),
+        on_stream_error(shared, "output"),
         None,
     )?;
     Ok(stream)
 }
 
-fn build_input<F>(dev: &cpal::Device, cfg: &StreamConfig, fmt: SampleFormat, render: F) -> Result<cpal::Stream>
+fn build_input<F>(dev: &cpal::Device, cfg: &StreamConfig, fmt: SampleFormat, shared: &Arc<Shared>, render: F) -> Result<cpal::Stream>
 where
     F: FnMut(&[f32]) + Send + 'static,
 {
     let stream = match fmt {
-        SampleFormat::F32 => input_typed::<f32, F>(dev, cfg, render)?,
-        SampleFormat::I16 => input_typed::<i16, F>(dev, cfg, render)?,
-        SampleFormat::U16 => input_typed::<u16, F>(dev, cfg, render)?,
-        SampleFormat::I32 => input_typed::<i32, F>(dev, cfg, render)?,
+        SampleFormat::F32 => input_typed::<f32, F>(dev, cfg, shared, render)?,
+        SampleFormat::I16 => input_typed::<i16, F>(dev, cfg, shared, render)?,
+        SampleFormat::U16 => input_typed::<u16, F>(dev, cfg, shared, render)?,
+        SampleFormat::I32 => input_typed::<i32, F>(dev, cfg, shared, render)?,
         f => bail!("unsupported input sample format {f:?}"),
     };
     stream.play()?;
     Ok(stream)
 }
 
-fn input_typed<T, F>(dev: &cpal::Device, cfg: &StreamConfig, mut render: F) -> Result<cpal::Stream>
+fn input_typed<T, F>(dev: &cpal::Device, cfg: &StreamConfig, shared: &Arc<Shared>, mut render: F) -> Result<cpal::Stream>
 where
     T: SizedSample,
     f32: FromSample<T>,
@@ -574,7 +602,7 @@ where
             }
             render(buf);
         },
-        |e| eprintln!("[nbox] input stream error: {e}"),
+        on_stream_error(shared, "input"),
         None,
     )?;
     Ok(stream)

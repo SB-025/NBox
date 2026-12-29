@@ -20,6 +20,8 @@ export type Settings = {
   micEnabled: boolean;
   monitorEnabled: boolean;
   stopHotkey: string | null;
+  musicApp: string | null;
+  musicVolume: number;
 };
 
 export type EngineStatus = {
@@ -30,7 +32,7 @@ export type EngineStatus = {
   errors: string[];
 };
 
-export type CableInfo = { installed: boolean; enabled: boolean; autoControl: boolean };
+export type CableInfo = { installed: boolean; autoControl: boolean };
 
 export type DeviceList = { inputs: string[]; outputs: string[] };
 
@@ -41,10 +43,20 @@ export type Snapshot = {
   devices: DeviceList;
   hotkeyErrors: string[];
   cable: CableInfo;
+  cableStarting: boolean;
+  libraryWarning: string | null;
+};
+
+export type MusicApp = { exe: string; name: string; open: boolean; icon: string | null };
+
+export type MusicInfo = {
+  apps: MusicApp[];
+  enabled: boolean;
+  status: { state: "off" | "noCable" | "waiting" | "live" | "error"; error: string | null };
 };
 
 export type MixerPatch = Partial<
-  Pick<Settings, "micVolume" | "soundVolume" | "monitorVolume" | "gateDb" | "micEnabled" | "monitorEnabled">
+  Pick<Settings, "micVolume" | "soundVolume" | "monitorVolume" | "musicVolume" | "gateDb" | "micEnabled" | "monitorEnabled">
 >;
 
 export const api = {
@@ -62,7 +74,9 @@ export const api = {
   stopAll: () => invoke<void>("stop_all"),
   setupCable: () => invoke<CableInfo>("setup_cable_control"),
   refreshCable: () => invoke<CableInfo>("refresh_cable"),
-  levels: () => invoke<[number, number]>("get_levels"),
+  levels: () => invoke<[number, number, number]>("get_levels"),
+  music: () => invoke<MusicInfo>("get_music"),
+  setMusic: (exe: string | null, enabled: boolean) => invoke<void>("set_music", { exe, enabled }),
 };
 
 export function fmtDuration(sec: number) {

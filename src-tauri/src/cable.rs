@@ -1,8 +1,8 @@
 //! Turns the VB-Audio Virtual Cable device on while NBox runs and off when it closes.
 //!
 //! Enabling/disabling a device needs admin rights. Rather than a UAC prompt on every
-//! open and close, a one-time elevated setup (cable_setup.ps1) registers two scheduled
-//! tasks that run `pnputil` as SYSTEM and that the normal user is allowed to start.
+//! open and close, a one-time elevated setup (scripts/cable-tasks.ps1) registers two scheduled
+//! tasks that switch the device as SYSTEM and that the normal user is allowed to start.
 //! NBox then just runs `schtasks /run`, with no prompt.
 
 use std::os::windows::process::CommandExt;
@@ -23,8 +23,6 @@ const SETUP_SCRIPT: &str = include_str!("../scripts/cable-tasks.ps1");
 pub struct CableInfo {
     /// VB-Cable driver is installed.
     pub installed: bool,
-    /// Device is currently enabled.
-    pub enabled: bool,
     /// One-time setup done: NBox can switch the cable on/off by itself.
     pub auto_control: bool,
 }
@@ -43,28 +41,21 @@ fn schtasks_ok(args: &[&str]) -> bool {
 }
 
 pub fn info() -> CableInfo {
-    let (installed, enabled) = device_state();
+    let installed = is_installed();
     CableInfo {
         installed,
-        enabled,
         auto_control: installed && schtasks_ok(&["/query", "/tn", TASK_ON]) && schtasks_ok(&["/query", "/tn", TASK_OFF]),
     }
 }
 
-/// (installed, enabled) from `pnputil /enum-devices` (works without admin).
-fn device_state() -> (bool, bool) {
-    let Some(out) = run_hidden("pnputil", &["/enum-devices", "/deviceid", HWID, "/deviceids"]) else {
-        return (false, false);
-    };
-    let text = String::from_utf8_lossy(&out.stdout);
-    if !text.contains(HWID) {
-        return (false, false);
-    }
-    let disabled = text.lines().any(|l| {
-        let l = l.trim_start();
-        l.starts_with("Status") && l.contains("Disabled")
-    });
-    (true, !disabled)
+/// Looks for the hardware id in `pnputil /enum-devices` (works without admin).
+///
+/// The "Status" line is deliberately not used to tell whether the cable is on: it is translated,
+/// and some Windows builds print "Disconnected" for a disabled device. Callers check whether the
+/// audio device is visible instead (`engine::has_cable`).
+fn is_installed() -> bool {
+    run_hidden("pnputil", &["/enum-devices", "/deviceid", HWID, "/deviceids"])
+        .is_some_and(|out| String::from_utf8_lossy(&out.stdout).contains(HWID))
 }
 
 pub fn turn_on() -> bool {

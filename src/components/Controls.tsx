@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import { useSyncExternalStore, type CSSProperties } from "react";
 import { api } from "../api";
 
 export function Slider({
@@ -89,25 +89,32 @@ export function Meter({ level, thresholdDb }: { level: number; thresholdDb?: num
   );
 }
 
-/** Polls peak levels from the engine with a short visual decay. */
-export function useLevels(): [number, number] {
-  const [lv, setLv] = useState<[number, number]>([0, 0]);
-  useEffect(() => {
-    let alive = true;
-    let d: [number, number] = [0, 0];
-    const t = window.setInterval(async () => {
-      try {
-        const [m, o] = await api.levels();
-        d = [Math.max(m, d[0] * 0.75), Math.max(o, d[1] * 0.75)];
-        if (alive) setLv(d);
-      } catch {
-        /* engine not ready */
-      }
-    }, 50);
-    return () => {
-      alive = false;
-      window.clearInterval(t);
-    };
-  }, []);
-  return lv;
+type Levels = [mic: number, out: number, music: number];
+let levels: Levels = [0, 0, 0];
+let levelTimer = 0;
+const levelListeners = new Set<() => void>();
+
+const pollLevels = async () => {
+  try {
+    const now = await api.levels();
+    levels = levels.map((v, i) => Math.max(now[i], v * 0.75)) as Levels;
+    levelListeners.forEach((f) => f());
+  } catch {
+    /* engine not ready */
+  }
+};
+
+const subscribeLevels = (f: () => void) => {
+  if (levelListeners.size === 0) levelTimer = window.setInterval(pollLevels, 50);
+  levelListeners.add(f);
+  return () => {
+    levelListeners.delete(f);
+    if (levelListeners.size === 0) window.clearInterval(levelTimer);
+  };
+};
+
+/** Peak levels with a short visual decay. Reading a peak resets it in the engine, so every
+ *  component shares this one poller. */
+export function useLevels(): Levels {
+  return useSyncExternalStore(subscribeLevels, () => levels);
 }

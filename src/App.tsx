@@ -5,6 +5,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, fmtDuration, fmtHotkey, MixerPatch, Snapshot, SoundEntry } from "./api";
 import MixerPanel from "./components/MixerPanel";
+import MusicPanel from "./components/MusicPanel";
 import EditDialog from "./components/EditDialog";
 import { PixelLogo, Wordmark } from "./components/PixelLogo";
 import { btnGhost, btnIcon, btnPrimary, field } from "./ui";
@@ -184,7 +185,13 @@ export default function App() {
   }
 
   const cableOk = !!snap.status.cable;
-  const cableStarting = !cableOk && snap.cable.installed && snap.cable.autoControl;
+  const cableStarting = !cableOk && snap.cableStarting;
+  // The missing-cable notice below already covers that error.
+  const problems = [
+    ...(snap.libraryWarning ? [snap.libraryWarning] : []),
+    ...(cableStarting ? [] : snap.status.errors.filter((e) => !e.startsWith("Virtual cable not found"))),
+    ...snap.hotkeyErrors,
+  ];
 
   return (
     <div className="flex h-full select-none flex-col bg-ink text-text">
@@ -241,7 +248,28 @@ export default function App() {
           </button>
         </Notice>
       )}
-      {!snap.cable.installed && (
+      {snap.cable.installed && snap.cable.autoControl && !cableOk && !cableStarting && (
+        <Notice
+          text={
+            <>
+              <b className="text-orange">The virtual cable didn't turn on.</b> Your game can't hear NBox until it does.
+            </>
+          }
+        >
+          <button onClick={retryDevices} disabled={cableBusy} className={btnPrimary}>
+            {cableBusy ? "Checking…" : "Retry"}
+          </button>
+          <button
+            onClick={setupCable}
+            disabled={cableBusy}
+            className={btnGhost}
+            title="Sets up the cable switch again. Windows asks for admin permission."
+          >
+            Repair
+          </button>
+        </Notice>
+      )}
+      {!snap.cable.installed && !cableStarting && (
         <Notice
           text={
             <>
@@ -258,37 +286,40 @@ export default function App() {
           </button>
         </Notice>
       )}
-      {snap.hotkeyErrors.length > 0 && (
+      {problems.length > 0 && (
         <div className="border-b-2 border-line bg-panel px-5 py-2 text-sm text-orange-hot">
-          ! {snap.hotkeyErrors.join(" · ")}
+          ! {problems.join(" · ")}
         </div>
       )}
 
       <div className="flex min-h-0 flex-1">
-        <main className="flex-1 overflow-y-auto p-5">
-          {snap.sounds.length === 0 ? (
-            <EmptyState onAdd={pickFiles} />
-          ) : visible.length === 0 ? (
-            <div className="pt-16 text-center text-dim">No sounds match "{query}"</div>
-          ) : (
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-4">
-              {visible.map((s) => {
-                const p = playing[s.id];
-                const prog = p ? Math.min(1, (now - p.start) / Math.max(1, p.end - p.start)) : undefined;
-                return (
-                  <SoundTile
-                    key={s.id}
-                    sound={s}
-                    progress={prog}
-                    onPlay={() => play(s.id)}
-                    onStop={() => stop(s.id)}
-                    onEdit={() => setEditing(s)}
-                  />
-                );
-              })}
-            </div>
-          )}
-        </main>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <main className="min-h-0 flex-1 overflow-y-auto p-5">
+            {snap.sounds.length === 0 ? (
+              <EmptyState onAdd={pickFiles} />
+            ) : visible.length === 0 ? (
+              <div className="pt-16 text-center text-dim">No sounds match "{query}"</div>
+            ) : (
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-4">
+                {visible.map((s) => {
+                  const p = playing[s.id];
+                  const prog = p ? Math.min(1, (now - p.start) / Math.max(1, p.end - p.start)) : undefined;
+                  return (
+                    <SoundTile
+                      key={s.id}
+                      sound={s}
+                      progress={prog}
+                      onPlay={() => play(s.id)}
+                      onStop={() => stop(s.id)}
+                      onEdit={() => setEditing(s)}
+                    />
+                  );
+                })}
+              </div>
+            )}
+          </main>
+          <MusicPanel settings={snap.settings} onPatch={patchMixer} notify={notify} />
+        </div>
 
         <MixerPanel snap={snap} onPatch={patchMixer} onRefresh={refresh} notify={notify} />
       </div>
@@ -305,7 +336,7 @@ export default function App() {
       )}
 
       {toast && (
-        <div className="px-shadow fixed bottom-5 left-5 z-50 max-w-xl border-2 border-orange bg-panel px-4 py-3 text-sm">
+        <div className="px-shadow fixed bottom-52 left-5 z-50 max-w-xl border-2 border-orange bg-panel px-4 py-3 text-sm">
           {toast}
         </div>
       )}

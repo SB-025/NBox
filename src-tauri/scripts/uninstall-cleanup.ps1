@@ -14,5 +14,5 @@ try {
     $svc.GetFolder('\').DeleteFolder('NBox', 0)
 } catch { }
 
-& (Join-Path $env:SystemRoot 'System32\pnputil.exe') /enable-device /deviceid 'VBAudioVACWDM' | Out-Null
+Get-PnpDevice -Class MEDIA | Where-Object { $_.HardwareID -contains 'VBAudioVACWDM' } | Enable-PnpDevice -Confirm:$false
 exit 0

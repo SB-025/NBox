@@ -25,6 +25,11 @@ impl Sound {
         self.samples.len() / 2
     }
 
+    /// Size in memory.
+    pub fn bytes(&self) -> usize {
+        self.samples.len() * std::mem::size_of::<f32>()
+    }
+
     pub fn duration(&self) -> f64 {
         self.frames() as f64 / self.rate.max(1) as f64
     }
